@@ -1,0 +1,19 @@
+{
+  "name": "openrouter-ai-chat",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "nodemon server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.6.1",
+    "express": "^4.21.2",
+    "helmet": "^6.0.0",
+    "rate-limiter-flexible": "^2.3.7"
+  },
+  "devDependencies": {
+    "nodemon": "^2.0.22"
+  }
+}
