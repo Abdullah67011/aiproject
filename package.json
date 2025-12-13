@@ -1,5 +1,5 @@
 {
-  "name": "openrouter-ai-chat",
+  "name": "cerebras-chat",
   "version": "1.0.0",
   "type": "module",
   "scripts": {
@@ -11,6 +11,7 @@
     "dotenv": "^16.6.1",
     "express": "^4.21.2",
     "helmet": "^6.0.0",
+    "multer": "^2.0.2",
     "rate-limiter-flexible": "^2.3.7"
   },
   "devDependencies": {
