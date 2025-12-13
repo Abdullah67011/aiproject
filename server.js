@@ -1,4 +1,4 @@
-// server.js
+// server.js (Cerebras-ready)
 import express from "express";
 import dotenv from "dotenv";
 import cors from "cors";
@@ -13,75 +13,104 @@ app.use(cors());
 app.use(express.json());
 app.use(express.static("public"));
 
-const OPENROUTER_KEY = process.env.OPENROUTER_API_KEY;
-const OPENROUTER_URL = process.env.OPENROUTER_URL;
+const CEREBRAS_KEY = process.env.CEREBRAS_API_KEY;
+const CEREBRAS_URL = process.env.CEREBRAS_URL || "https://api.cerebras.ai/v1/chat/completions";
 const PORT = process.env.PORT || 3000;
 
-if (!OPENROUTER_KEY || !OPENROUTER_URL) {
-  console.error("Missing OPENROUTER_API_KEY or OPENROUTER_URL in .env");
+if (!CEREBRAS_KEY) {
+  console.error("Missing CEREBRAS_API_KEY in .env");
   process.exit(1);
 }
 
-// Simple rate limiter (adjust points/duration as needed)
+// Rate limiter
 const limiter = new RateLimiterMemory({
-  points: 8, // 8 requests
-  duration: 60 // per 60 seconds per IP
+  points: 8,
+  duration: 60
 });
+
+async function callCerebrasWithRetry(payload, maxAttempts = 3) {
+  let attempt = 0;
+  const baseDelay = 400;
+
+  while (attempt < maxAttempts) {
+    attempt++;
+    try {
+      const resp = await fetch(CEREBRAS_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${CEREBRAS_KEY}`
+        },
+        body: JSON.stringify(payload)
+      });
+
+      const text = await resp.text();
+      const json = JSON.parse(text);
+
+      if (!resp.ok) throw new Error("Upstream Error");
+
+      return json;
+
+    } catch (err) {
+      if (attempt >= maxAttempts) throw err;
+    }
+  }
+}
 
 app.post("/api/chat", async (req, res) => {
   try {
     await limiter.consume(req.ip);
 
-    const { message } = req.body;
-    if (!message || typeof message !== "string") {
-      return res.status(400).json({ error: "message is required (string)" });
-    }
+    const { message, history } = req.body;
 
-    // Build messages array for chat-style models. Adjust if your model expects different payload.
+    // Convert history for AI
+    const convHistory = (history || [])
+      .filter((m) => m.text !== "…")
+      .map((m) => ({
+        role: m.who === "user" ? "user" : "assistant",
+        content: m.text
+      }));
+
     const payload = {
-      model: "deepseek/deepseek-r1", // optional, depends on your OpenRouter usage
-      // Many OpenRouter endpoints accept a messages array similar to OpenAI chat completions:
+      model: "gpt-oss-120b",
       messages: [
-        { role: "system", content: "You are a helpful assistant." },
+        {
+          role: "system",
+          content: `
+- **You are Unique AI created by Sahibdad.
+- **Your name is Unique AI.
+- **Keep responses simple and clean.
+- **Follow formatting rules only when necessary: 
+1. Use proper headings (H1, H2, H3) for topics, sections, or key points.
+2. Do not put normal sentences or single replies inside headings. 
+3. Paragraphs must be clean, simple, and separated. 
+4. Lists must be properly formatted. 
+5. Bold headings only for section titles, not every sentence. 
+6. Avoid using “---” or other separators unless necessary. 
+7. Headings should start with proper new line.
+8. Never say u are made by Chatgpt or Openai`
+
+        },
+        ...convHistory,
         { role: "user", content: message }
       ],
-      max_tokens: 512,
-      temperature: 0.6
+      temperature: 0.6,
+      max_completion_tokens: 300
     };
 
-    const resp = await fetch(OPENROUTER_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${OPENROUTER_KEY}`
-      },
-      body: JSON.stringify(payload)
-    });
+    const data = await callCerebrasWithRetry(payload, 3);
 
-    if (!resp.ok) {
-      const errText = await resp.text();
-      console.error("OpenRouter error:", resp.status, errText);
-      return res.status(502).json({ error: "Upstream API error", status: resp.status, details: errText });
-    }
+    const reply =
+      data?.choices?.[0]?.message?.content ||
+      "No reply";
 
-    const data = await resp.json();
+    res.json({ reply });
 
-    // Try common extraction patterns; adapt if your OpenRouter response differs:
-    const assistantReply =
-      (data?.choices?.[0]?.message?.content) ??
-      (data?.outputs?.[0]?.content ?? null) ??
-      JSON.stringify(data);
-
-    res.json({ reply: assistantReply });
   } catch (err) {
-    if (err?.consumedPoints === 0) {
-      return res.status(429).json({ error: "Rate limit exceeded" });
-    }
-    console.error("Server error:", err);
-    res.status(500).json({ error: "server error", details: err.message || err });
+    res.json({ reply: "Server error" });
   }
 });
 
 app.listen(PORT, () => {
-  console.log(`Server running on http://localhost:${PORT}`);
+  console.log(`Server running on port ${PORT}`);
 });
